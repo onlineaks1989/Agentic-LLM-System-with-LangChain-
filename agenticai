@@ -1,0 +1,85 @@
+"""
+Lightweight Agent with LangChain
+- Detects intent (factual vs creative)
+- Uses different prompt templates
+- Maintains memory for last few turns
+"""
+
+from langchain_openai import ChatOpenAI
+from langchain.prompts import PromptTemplate
+from langchain.memory import ConversationBufferMemory
+from langchain.chains import LLMChain
+
+import os
+import re
+
+
+# -------------------------
+# Intent Detection
+# -------------------------
+def detect_intent(user_text: str) -> str:
+    text = user_text.lower().strip()
+    creative_triggers = ["write", "compose", "poem", "story", "caption", "tagline", "lyrics", "imagine", "create"]
+    factual_triggers = ["who", "what", "when", "where", "how", "ceo", "capital", "population"]
+
+    if any(word in text for word in creative_triggers):
+        return "creative"
+    if any(word in text for word in factual_triggers) or text.endswith("?"):
+        return "factual"
+    return "factual"  # fallback
+
+
+# -------------------------
+# Agent Class
+# -------------------------
+class Agent:
+    def __init__(self, model_name="gpt-4o-mini", memory_k=3):
+        # LLM setup (can switch provider here: OpenAI, Mistral, Ollama, etc.)
+        self.llm = ChatOpenAI(model=model_name, temperature=0.7)
+
+        # Memory (last k turns)
+        self.memory = ConversationBufferMemory(memory_key="chat_history", k=memory_k)
+
+        # Prompt Templates
+        self.factual_prompt = PromptTemplate(
+            input_variables=["question"],
+            template="You are a factual assistant. Answer concisely and accurately.\nQuestion: {question}\nAnswer:"
+        )
+
+        self.creative_prompt = PromptTemplate(
+            input_variables=["request"],
+            template="You are a creative assistant. Generate 2–3 imaginative variations.\nPrompt: {request}\nOutput:"
+        )
+
+        # Chains
+        self.factual_chain = LLMChain(llm=self.llm, prompt=self.factual_prompt, memory=self.memory)
+        self.creative_chain = LLMChain(llm=self.llm, prompt=self.creative_prompt, memory=self.memory)
+
+    def ask(self, user_text: str) -> str:
+        intent = detect_intent(user_text)
+        if intent == "factual":
+            return self.factual_chain.run(question=user_text)
+        else:
+            return self.creative_chain.run(request=user_text)
+
+
+# -------------------------
+# Example Usage
+# -------------------------
+if __name__ == "__main__":
+    # Make sure to set: export OPENAI_API_KEY="your_key_here"
+    agent = Agent()
+
+    # Factual query
+    print("User: Who is the CEO of Google?")
+    print("Agent:", agent.ask("Who is the CEO of Google?"))
+    print()
+
+    # Creative prompt
+    print("User: Give me a caption for a futuristic city.")
+    print("Agent:", agent.ask("Give me a caption for a futuristic city."))
+    print()
+
+    # Memory in action (follow-up without repeating subject)
+    print("User: And what about Apple?")
+    print("Agent:", agent.ask("And what about Apple?"))
